@@ -5,13 +5,9 @@ author: "Rileigh Gonzalez"
 date: last-modified
 format:
   html:
-    toc: true
-    toc-depth: 2
     number-sections: true
     embed-resources: true
   pdf:
-    toc: true
-    toc-depth: 2
     number-sections: true
     colorlinks: true
 execute:
