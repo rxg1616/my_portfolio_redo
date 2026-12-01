@@ -1,0 +1,164 @@
+---
+title: "Mapping My Dive History"
+subtitle: "A Spatial and Depth Analysis of Garmin Dive Records"
+author: "Rileigh Gonzalez"
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    embed-resources: true
+  pdf:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    colorlinks: true
+execute:
+  echo: false
+  warning: false
+  message: false
+  error: false
+---
+
+# Introduction
+
+Personal dive logs provide an opportunity to examine where diving activities occur and how recorded dive characteristics vary across locations and time. This report analyzes GPS location records exported from Garmin Connect for my EVR 628 Garmin dive portfolio. It combines data cleaning, descriptive statistics, visualization, and spatial analysis to summarize the geographic distribution of recorded dives and the maximum depths associated with those activities. The workflow emphasizes reproducibility: the input file is read from the project directory, variables are checked and transformed, and the resulting figures are generated directly when the Quarto document is rendered.
+
+# Objective(s)
+
+The objectives of this analysis are to (1) summarize the available Garmin dive-location records and their date range; (2) describe the distribution of maximum recorded dive depths; (3) compare the number of activity records across years; (4) map dive locations in South Florida and Belize, using point color to represent maximum depth; and (5) identify potential data-quality issues that could affect interpretation. The analysis is limited to fields present in the location export. It does not estimate bottom time, average depth, gas consumption, or other dive metrics that are not included in this file.
+
+# Data sources
+
+The primary dataset is `garmin_dive_locations.csv`, an export prepared from Garmin Connect and stored in the project's `data/` directory. It contains 131 activity records and eight fields: dive number, activity ID, date-time, latitude, longitude, maximum depth in meters, coordinate source, and region label. The GPS coordinates are geographic coordinates in decimal degrees. The date-time values include UTC offsets and are parsed as date-time values before extracting calendar dates and years.
+
+The map uses country boundaries from the Natural Earth dataset accessed through the `rnaturalearth` R package. These boundaries provide geographic context only; they are not dive-site data. The Garmin activity export is the source for all plotted dive locations and depth measurements. Because the file represents activity locations rather than continuous GPS tracks, each mapped point should be interpreted as a recorded location for an activity, not a complete dive route.
+
+# Data processing
+
+The analysis uses `tidyverse` for data import, transformation, summaries, and plotting; `lubridate` for date-time parsing; `here` for project-relative file paths; `sf` for spatial features; and `rnaturalearth` for the basemap. The data are imported with `read_csv()`. Date-time values are parsed with `ymd_hms()`, then converted to calendar dates and years. Records with missing coordinates or coordinates outside valid latitude and longitude ranges are removed before mapping and spatial summaries. The original region labels are retained so they can be compared with the actual coordinates during the quality check.
+
+For the Assignment 3 map, the cleaned coordinates are converted to an `sf` object using the WGS 84 coordinate reference system (EPSG:4326). The Natural Earth country layer is cropped to the extent covering South Florida and Belize. Dive points with depth values are colored by maximum depth; points without depth values are shown in a neutral gray. The map extent is used to focus the visualization on the two primary areas represented in the portfolio. Summary statistics and annual counts are calculated from the cleaned location records, while the map uses only records within the selected geographic extent.
+
+```{r}
+library(tidyverse)
+library(lubridate)
+library(here)
+library(sf)
+library(rnaturalearth)
+library(viridis)
+
+# Import the Garmin location export from the project data folder.
+dives_raw <- read_csv(
+  here("data", "garmin_dive_locations.csv"),
+  show_col_types = FALSE
+)
+
+# Parse date-time values and retain records with valid geographic coordinates.
+dives <- dives_raw %>%
+  mutate(
+    date_time = ymd_hms(date_time, quiet = TRUE),
+    date = as_date(date_time),
+    year = year(date)
+  ) %>%
+  filter(
+    !is.na(latitude),
+    !is.na(longitude),
+    between(latitude, -90, 90),
+    between(longitude, -180, 180)
+  )
+
+# Calculate descriptive statistics for the available activity records.
+overall_summary <- dives %>%
+  summarise(
+    activities = n(),
+    first_record = min(date, na.rm = TRUE),
+    last_record = max(date, na.rm = TRUE),
+    mean_depth_m = mean(max_depth_m, na.rm = TRUE),
+    median_depth_m = median(max_depth_m, na.rm = TRUE),
+    shallowest_m = min(max_depth_m, na.rm = TRUE),
+    deepest_m = max(max_depth_m, na.rm = TRUE)
+  )
+
+annual_summary <- dives %>%
+  filter(!is.na(year)) %>%
+  count(year, name = "activities") %>%
+  arrange(year)
+
+# Select the geographic extent used in the Assignment 3 map.
+map_dives <- dives %>%
+  filter(
+    between(longitude, -90, -78),
+    between(latitude, 16, 28)
+  )
+
+dive_sf <- st_as_sf(
+  map_dives,
+  coords = c("longitude", "latitude"),
+  crs = 4326,
+  remove = FALSE
+)
+
+world <- ne_countries(scale = "medium", returnclass = "sf")
+map_bbox <- st_bbox(
+  c(xmin = -90, ymin = 16, xmax = -78, ymax = 28),
+  crs = st_crs(4326)
+)
+world_crop <- st_crop(world, map_bbox)
+
+# Count records whose region label conflicts with their longitude.
+belize_coordinate_flags <- dives %>%
+  filter(region == "Belize", longitude < -100)
+```
+# Main Findings
+
+The geographic distribution of Garmin dive locations reveals two primary clusters of recorded diving activity: South Florida and Belize (Figure 3). In South Florida, dive locations are concentrated along the southeastern coast near approximately 25–26.5°N latitude. A smaller group of dive locations is visible near Belize, between approximately 17.5–18°N latitude. The points are colored according to maximum recorded dive depth, with darker purple colors representing shallower maximum depths and warmer yellow-orange colors representing deeper dives. Variation in point color across both regions demonstrates differences in the maximum depths recorded at individual dive locations. This spatial visualization provides an overview of diving activity across two geographic regions and allows the distribution of recorded dive depths to be compared geographically.
+
+Maximum recorded dive depths varied across the dataset, illustrating differences in the depth profiles of individual dives (Figure 1). The distribution of maximum depths provides an overview of the depths most frequently represented in the dive records, while also showing the range of deeper and shallower dives. This information helps characterize diving activity and provides a basis for comparing depth patterns across locations.
+
+Dive records were also examined by year to identify changes in recorded diving activity over time (Figure 2). The annual distribution shows how the number of recorded dive activities varied between years. Differences in the number of records may reflect changes in diving frequency, data collection, or the availability of Garmin activity records rather than changes in overall diving activity alone.
+
+Together, these findings demonstrate how Garmin dive records can be used to examine geographic patterns, maximum dive depths, and changes in recorded diving activity over time. However, because the spatial dataset contains location and maximum-depth information rather than complete environmental or biological measurements, additional data would be needed to investigate relationships between dive locations, water conditions, and marine ecosystem characteristics.
+
+```{r}
+ggplot(dives %>% filter(!is.na(max_depth_m)), aes(x = max_depth_m)) +
+  geom_histogram(binwidth = 2, boundary = 0, color = "white") +
+  labs(
+    x = "Maximum recorded depth (m)",
+    y = "Number of activity records"
+  ) +
+  theme_minimal(base_size = 11)
+```
+**Figure 1. Distribution of maximum recorded dive depths.** Each bar represents the number of Garmin activity records within a two-meter maximum-depth interval. The figure describes the distribution of recorded maximum depths, not the average depth or duration of each dive.
+```{r}
+ggplot(annual_summary, aes(x = factor(year), y = activities)) +
+  geom_col() +
+  labs(
+    x = "Year",
+    y = "Number of activity records"
+  ) +
+  theme_minimal(base_size = 11)
+```
+**Figure 2. Garmin dive activity records by year.** Bars show the number of activity records in each calendar year represented in the export. Counts are based on records with valid GPS coordinates and a parseable date.
+```{r}
+#| out-width: 85%
+#| fig-align: center
+knitr::include_graphics(
+  here("results", "img", "spatial_data_visualization.png")
+)
+```
+**Figure 3. Geographic distribution of Garmin dive locations.** Points show recorded activity locations within the South Florida and Belize map extent; color indicates maximum recorded depth in meters. Geographic boundaries are from Natural Earth. The points represent individual activity locations rather than continuous dive tracks.
+
+# References
+
+Garmin. (n.d.). *Garmin Connect*. Garmin. <https://connect.garmin.com/>
+
+Natural Earth. (n.d.). *Natural Earth: Free vector and raster map data*. <https://www.naturalearthdata.com/>
+
+Pebesma, E. (2018). Simple features for R: Standardized support for spatial vector data. *The R Journal, 10*(1), 439–446. <https://doi.org/10.32614/RJ-2018-009>
+
+Wickham, H., Averick, M., Bryan, J., Chang, W., McGowan, L. D. A., François, R., Grolemund, G., Hayes, A., Henry, L., Hester, J., Kuhn, M., Pedersen, T. L., Miller, E., Bache, S. M., Müller, K., Ooms, J., Robinson, D., Seidel, D. P., Spinu, V., ... Yutani, H. (2019). Welcome to the tidyverse. *Journal of Open Source Software, 4*(43), 1686. <https://doi.org/10.21105/joss.01686>
+
+Garmin Connect dive-location export. (n.d.). `garmin_dive_locations.csv` [Unpublished personal activity data]. Exported from Garmin Connect and prepared for EVR 628.
+
