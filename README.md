@@ -81,3 +81,9 @@ To reproduce the project:
 8. Review the resulting datasets and visualizations in the `clean/`, `figures/`, and `results/img/` directories.
 
 All scripts use relative file paths to support reproducibility within the RStudio project.
+
+## Final Report
+
+The completed spatial and depth analysis of my Garmin dive history is available below.
+
+📄 **[View and Download the Final PDF Report](final_report.pdf)**
